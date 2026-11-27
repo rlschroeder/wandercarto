@@ -1336,6 +1336,32 @@ function makeUnits(system){
 /* Both the renderer and the terrain fetch need identical geometry, so it lives in one place.
    If these ever drift apart, the hillshade stops lining up with the route. */
 const REF_W = 1600, REF_H = 2400; // baseline portrait (2:3) design the layout was tuned against
+
+/* Georgia advance widths as a fraction of the font size. SVG offers no text metrics at
+   render time, so a headline's width has to be estimated before the <text> is written —
+   approximate, but close enough to keep a long title inside the frame. */
+function glyphWidthRatio(ch){
+  if(ch === ' ') return 0.28;
+  if(ch === 'I' || ch === 'J') return 0.48;
+  if(ch === 'M' || ch === 'W') return 1.0;
+  if('.,:;\'"!|-()/'.indexOf(ch) >= 0) return 0.36;
+  if(ch >= '0' && ch <= '9') return 0.66;
+  return 0.78;   // deliberately generous: the font actually used may be a wide fallback
+}
+function estimateTextWidth(str, fontSize, letterSpacing){
+  let w = 0;
+  for(let i=0;i<str.length;i++) w += glyphWidthRatio(str[i]) * fontSize;
+  return w + letterSpacing * str.length;
+}
+/* Shrink a centred headline until it fits the width available inside the frame rules.
+   Estimated width is linear in both the font size and the tracking, so a single factor
+   fits both and keeps their proportion. */
+function fitHeadline(str, baseSize, baseSpacing, avail, minSize){
+  const w = estimateTextWidth(str || '', baseSize, baseSpacing);
+  if(w <= avail || w === 0) return { size: baseSize, spacing: baseSpacing };
+  const k = Math.max(minSize/baseSize, avail/w);
+  return { size: baseSize*k, spacing: baseSpacing*k };
+}
 function computeCanvasSize(aspect){
   const a = aspect || {w:2,h:3};
   let W,H;
@@ -1734,6 +1760,10 @@ function renderPosterSVG(rides, proj, grid, paletteName, titleOverride, subtitle
   const creditLine = credits.join('   \u00b7   ');
 
   const subtitleY = 220*s, titleY = 320*s, ruleY = 368*s, dateY = 415*s, statsY = 465*s, bottomY = MAP_BOTTOM + (480+FOOT-bdReserve)*s + footerExtra;
+  // Width between the inner frame rules, in design units, with a little air either side.
+  const headAvail = W/s - 200;
+  const titleFit = fitHeadline(title, title.length > 18 ? 70 : 92, 6, headAvail, 26);
+  const subFit = fitHeadline(subtitle, 30, 10, headAvail, 15);
   const inset1 = 60*s, inset2 = 72*s;
 
   const svg = `
@@ -1745,8 +1775,8 @@ function renderPosterSVG(rides, proj, grid, paletteName, titleOverride, subtitle
   <rect x="${inset1.toFixed(1)}" y="${inset1.toFixed(1)}" width="${(W-2*inset1).toFixed(1)}" height="${(H-2*inset1).toFixed(1)}" fill="none" stroke="${pal.ink}" stroke-width="${(1.5*s).toFixed(2)}" opacity="0.5"/>
   <rect x="${inset2.toFixed(1)}" y="${inset2.toFixed(1)}" width="${(W-2*inset2).toFixed(1)}" height="${(H-2*inset2).toFixed(1)}" fill="none" stroke="${pal.ink}" stroke-width="${s.toFixed(2)}" opacity="0.3"/>
 
-  ${subtitle ? `<text x="${W/2}" y="${subtitleY.toFixed(1)}" text-anchor="middle" font-size="${(30*s).toFixed(1)}" letter-spacing="${(10*s).toFixed(2)}" fill="${pal.mute}">${subtitle}</text>` : ''}
-  <text x="${W/2}" y="${titleY.toFixed(1)}" text-anchor="middle" font-size="${((title.length>18?70:92)*s).toFixed(1)}" font-weight="bold" letter-spacing="${(6*s).toFixed(2)}" fill="${pal.ink}">${title}</text>
+  ${subtitle ? `<text x="${W/2}" y="${subtitleY.toFixed(1)}" text-anchor="middle" font-size="${(subFit.size*s).toFixed(1)}" letter-spacing="${(subFit.spacing*s).toFixed(2)}" fill="${pal.mute}">${subtitle}</text>` : ''}
+  <text x="${W/2}" y="${titleY.toFixed(1)}" text-anchor="middle" font-size="${(titleFit.size*s).toFixed(1)}" font-weight="bold" letter-spacing="${(titleFit.spacing*s).toFixed(2)}" fill="${pal.ink}">${title}</text>
   <line x1="${(W/2-260*s).toFixed(1)}" y1="${ruleY.toFixed(1)}" x2="${(W/2+260*s).toFixed(1)}" y2="${ruleY.toFixed(1)}" stroke="${pal.ink}" stroke-width="${(1.5*s).toFixed(2)}"/>
   ${dateStr ? `<text x="${W/2}" y="${dateY.toFixed(1)}" text-anchor="middle" font-size="${(26*s).toFixed(1)}" letter-spacing="${(5*s).toFixed(2)}" fill="${pal.mute}">${dateStr}</text>` : ''}
   <text x="${W/2}" y="${statsY.toFixed(1)}" text-anchor="middle" font-size="${(22*s).toFixed(1)}" letter-spacing="${(4*s).toFixed(2)}" fill="${pal.mute}">${headStats}</text>
